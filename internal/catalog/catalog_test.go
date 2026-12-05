@@ -347,7 +347,7 @@ func TestReportFTunaOffline(t *testing.T) {
 	}
 	var built, offline bool
 	for _, row := range rep.Packages[0].Findings {
-		if row.Title == "Built in FTuna" && row.Color == ColorGray && strings.Contains(row.Detail, "built in FTuna") {
+		if row.Title == "Built in FTuna" && row.Color == ColorGreen && strings.Contains(row.Detail, "built in FTuna") {
 			built = true
 		}
 		if row.Title == "Not fully offline" && row.Color == ColorYellow &&
@@ -381,6 +381,34 @@ func TestReportFTunaOffline(t *testing.T) {
 	}
 	if !sawClean {
 		t.Fatalf("findings %+v", rep.Packages)
+	}
+
+	online := app
+	online.RPMs = []RPM{{
+		Name: "app", Version: "1", Release: "1", Arch: "aarch64", Install: true,
+		Status: Status{
+			Sailjail: "sandboxed",
+			Notes: []Note{
+				{Code: "ftuna.built", Detail: "online", Color: ColorRed},
+				{Code: "ftuna.network", Detail: "online", Color: ColorRed},
+			},
+		},
+	}}
+	rep = ReportFor([]Pkg{online}, "app", []string{"app\t1\t1"}, nil)
+	if rep.Color != ColorRed {
+		t.Fatalf("online %+v", rep)
+	}
+	sawBuilt, sawOnline := false, false
+	for _, row := range rep.Packages[0].Findings {
+		if row.Title == "Built in FTuna" && row.Color == ColorGreen && strings.Contains(row.Detail, "built in FTuna") {
+			sawBuilt = true
+		}
+		if row.Title == "Built online" && row.Color == ColorRed && row.Detail == "The build used the network." {
+			sawOnline = true
+		}
+	}
+	if !sawBuilt || !sawOnline {
+		t.Fatalf("online findings %+v", rep.Packages[0].Findings)
 	}
 }
 

@@ -54,6 +54,8 @@ type Status struct {
 	FTunaClean bool `json:"ftuna_clean,omitempty"`
 	// ImageHooks are entry names from .sfosbuild/image.
 	ImageHooks []string `json:"image_hooks,omitempty"`
+	// BuiltOnline means rpmbuild was allowed to use the network.
+	BuiltOnline bool `json:"built_online,omitempty"`
 	// Analyzed means a rating document was read. Color is that document's line:
 	// the worst finding, or green when every finding is gray or there are none.
 	Analyzed bool   `json:"-"`
@@ -436,11 +438,7 @@ func TallyOf(st Status) Line {
 	if len(st.Notes) > 0 {
 		var line Line
 		for _, note := range st.Notes {
-			color := note.Color
-			if color == "" {
-				color = ColorGray
-			}
-			line = line.add(color)
+			line = line.add(shownNoteColor(note))
 		}
 		return line
 	}
@@ -491,10 +489,11 @@ func painted(notes []Note) bool {
 func worstNotes(notes []Note) string {
 	worst := ""
 	for _, note := range notes {
-		if note.Color == "" || note.Color == ColorGray {
+		color := shownNoteColor(note)
+		if color == "" || color == ColorGray {
 			continue
 		}
-		worst = WorseColor(worst, note.Color)
+		worst = WorseColor(worst, color)
 	}
 	if worst == "" {
 		return ColorGreen
@@ -574,6 +573,9 @@ func legacyScore(st Status) int {
 	penalty += 25 * len(st.RedFlags)
 	if len(st.ImageHooks) > 0 {
 		penalty += 10
+	}
+	if st.BuiltOnline {
+		penalty += 60
 	}
 	if penalty > 100 {
 		return 0
@@ -876,7 +878,7 @@ func StatusFilled(st Status) bool {
 }
 
 func statusOwn(st Status) bool {
-	if st.Analyzed || st.BuiltInFTuna || len(st.ImageHooks) > 0 || len(st.Notes) > 0 {
+	if st.Analyzed || st.BuiltInFTuna || st.BuiltOnline || len(st.ImageHooks) > 0 || len(st.Notes) > 0 {
 		return true
 	}
 	jail := strings.TrimSpace(st.Sailjail)
@@ -945,13 +947,11 @@ func statusFindings(st Status) []Finding {
 	}
 	if st.BuiltInFTuna {
 		detail := "This package was built in FTuna."
-		color := ColorGray
 		if st.FTunaClean {
 			detail = "The build was fully offline."
-			color = ColorGreen
 		}
 		rows = append(rows, Finding{
-			Color:  color,
+			Color:  ColorGreen,
 			Title:  "Built in FTuna",
 			Detail: detail,
 		})
@@ -962,6 +962,13 @@ func statusFindings(st Status) []Finding {
 			Color:  ColorYellow,
 			Title:  "Not fully offline",
 			Detail: detail,
+		})
+	}
+	if st.BuiltOnline {
+		rows = append(rows, Finding{
+			Color:  ColorRed,
+			Title:  "Built online",
+			Detail: "The build used the network.",
 		})
 	}
 	return rows
@@ -983,17 +990,25 @@ func levelColor(level int) string {
 func noteFindings(notes []Note) []Finding {
 	rows := make([]Finding, 0, len(notes))
 	for _, note := range notes {
-		color := note.Color
-		if color == "" {
-			color = ColorGray
-		}
 		rows = append(rows, Finding{
-			Color:  color,
+			Color:  shownNoteColor(note),
 			Title:  noteTitle(note),
 			Detail: noteDetail(note),
 		})
 	}
 	return rows
+}
+
+// shownNoteColor is the color of one report line. Being built in FTuna is
+// always green. A hook or a network build is a separate line.
+func shownNoteColor(note Note) string {
+	if note.Code == "ftuna.built" {
+		return ColorGreen
+	}
+	if note.Color == "" {
+		return ColorGray
+	}
+	return note.Color
 }
 
 func noteTitle(note Note) string {
@@ -1059,6 +1074,8 @@ func noteTitle(note Note) string {
 		name = "Built in FTuna"
 	case "ftuna.image":
 		name = "Not fully offline"
+	case "ftuna.network":
+		name = "Built online"
 	case "rpm.read":
 		name = "Could not read the RPM"
 	default:
@@ -1079,6 +1096,8 @@ func noteDetail(note Note) string {
 			return "The build was fully offline."
 		}
 		return "This package was built in FTuna."
+	case "ftuna.network":
+		return "The build used the network."
 	case "ftuna.image":
 		detail := "The build wasn't performed fully offline, which means some dependencies weren't packaged properly."
 		if text := strings.TrimSpace(note.Detail); text != "" {

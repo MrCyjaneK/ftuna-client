@@ -274,9 +274,17 @@ func StatusFromIssues(issues []Issue) catalog.Status {
 			})
 		case "ftuna.built":
 			st.BuiltInFTuna = true
-			if strings.TrimSpace(issue.Detail) == "clean" {
+			st.Notes[len(st.Notes)-1].Color = catalog.ColorGreen
+			switch strings.TrimSpace(issue.Detail) {
+			case "clean":
 				st.FTunaClean = true
+			case "online":
+				st.BuiltOnline = true
 			}
+		case "ftuna.network":
+			st.BuiltInFTuna = true
+			st.FTunaClean = false
+			st.BuiltOnline = true
 		case "ftuna.image":
 			st.BuiltInFTuna = true
 			st.FTunaClean = false
@@ -290,7 +298,7 @@ func StatusFromIssues(issues []Issue) catalog.Status {
 			}
 		}
 	}
-	if len(st.ImageHooks) > 0 {
+	if len(st.ImageHooks) > 0 || st.BuiltOnline {
 		st.FTunaClean = false
 	}
 	if sailDisabled {

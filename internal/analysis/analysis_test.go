@@ -59,6 +59,16 @@ func TestStatusFromIssuesFTuna(t *testing.T) {
 	if catalog.LineColor(hooks) != catalog.ColorRed {
 		t.Fatalf("color %s", catalog.LineColor(hooks))
 	}
+	online := StatusFromIssues([]Issue{
+		{Code: "ftuna.built", Detail: "online", Color: catalog.ColorRed},
+		{Code: "ftuna.network", Detail: "online", Color: catalog.ColorRed},
+	})
+	if !online.BuiltInFTuna || online.FTunaClean || !online.BuiltOnline {
+		t.Fatalf("%+v", online)
+	}
+	if catalog.LineColor(online) != catalog.ColorRed {
+		t.Fatalf("online color %s", catalog.LineColor(online))
+	}
 }
 
 func TestVersion6VerdictIgnoresNeutral(t *testing.T) {
