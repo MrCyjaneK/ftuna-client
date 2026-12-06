@@ -576,6 +576,33 @@ func TestRPMVerCmp(t *testing.T) {
 	}
 }
 
+func TestRecentIncludesEveryPackage(t *testing.T) {
+	got := Recent([]Pkg{
+		{ID: "lib", Category: "library", Updated: "2020-01-02T00:00:00Z"},
+		{ID: "app", Category: "application", Updated: "2020-01-01T00:00:00Z"},
+		{ID: "plain", Updated: "2020-01-03T00:00:00Z"},
+	})
+	if len(got) != 3 || got[0] != "plain" || got[1] != "lib" || got[2] != "app" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestMarkInstalledMatchesExactBuild(t *testing.T) {
+	rpms := []RPM{
+		{Name: "flutter-sfos-3.47.7", Version: "3.47.7", Release: "2.20261203180727.22.5.2.0.22", Install: true},
+		{Name: "flutter-sfos-3.41.9", Version: "3.41.9", Release: "14.20261203180727.22.5.2.0.22", Install: true},
+	}
+	got := MarkInstalled(rpms, []Installed{{
+		Name: "flutter-sfos-3.47.7", Version: "3.47.7-2.20261203180727.22.5.2.0.22",
+	}})
+	if !got[0].Installed || got[1].Installed {
+		t.Fatalf("%+v", got)
+	}
+	if rpms[0].Installed {
+		t.Fatal("catalog rpm was marked in place")
+	}
+}
+
 func pkg(id, category, repo, arch string, icon bool) Pkg {
 	iconURL := ""
 	if icon {

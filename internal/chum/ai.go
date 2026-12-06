@@ -21,50 +21,19 @@ func descriptionWithAI(description string) string {
 	return appendAIImage(body, code)
 }
 
-// packageCategory follows SailfishOS:Chum. desktop-application and
-// console-application are applications, and so is a harbour- package or an
-// Applications RPM group when Type is absent. Any other explicit Type is a library.
-func packageCategory(rows []primaryPkg) string {
-	harbour := false
-	groupApp := false
-	consoleOnly := false
-	explicit := ""
-	for _, row := range rows {
-		if strings.HasPrefix(row.Name, "harbour-") {
-			harbour = true
-		}
-		if strings.HasPrefix(strings.TrimSpace(row.Format.Group), "Applications") {
-			groupApp = true
-		}
-		meta := chumMetaParagraph(row.Description)
-		if meta == "" {
-			continue
-		}
-		switch strings.ToLower(metaScalar(meta, "Type")) {
-		case "":
-		case "desktop-application", "console-application":
-			explicit = "application"
-		default:
-			if explicit != "application" {
-				explicit = "other"
-			}
-		}
-		for _, cat := range metaList(meta, "Categories") {
-			if strings.EqualFold(cat, "ConsoleOnly") {
-				consoleOnly = true
-			}
-		}
+// packageTitle is the name Chum shows. Title, then PackageName, then the RPM summary.
+// The RPM summary is the second line when a title replaces it.
+func packageTitle(row primaryPkg) (title, detail string) {
+	summary := strings.TrimSpace(row.Summary)
+	meta := chumMetaParagraph(row.Description)
+	title = metaScalar(meta, "Title")
+	if title == "" {
+		title = metaScalar(meta, "PackageName")
 	}
-	if consoleOnly || explicit == "application" {
-		return "application"
+	if title == "" || title == summary {
+		return summary, ""
 	}
-	if explicit == "other" {
-		return "library"
-	}
-	if harbour || groupApp {
-		return "application"
-	}
-	return "library"
+	return title, summary
 }
 
 func packageIcon(id string, rows []primaryPkg) string {

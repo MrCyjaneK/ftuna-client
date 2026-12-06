@@ -2,9 +2,6 @@
 
 #include "libftuna.h"
 
-#include <PackageKit/Daemon>
-#include <PackageKit/Transaction>
-
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,7 +10,7 @@
 #include <unistd.h>
 
 Ftuna::Ftuna(QObject *parent)
-    : QObject(parent), m_busy(false), m_refreshing(false), m_installing(false), m_previewing(false), m_refreshAgain(false), m_onboarded(false), m_haveSystemRepos(false), m_ratingsBaseline(0), m_taskProgress(0) {
+    : QObject(parent), m_busy(false), m_refreshing(false), m_installing(false), m_previewing(false), m_refreshAgain(false), m_onboarded(false), m_haveSystemRepos(false), m_ratingsBaseline(0) {
     m_timer.setInterval(200);
     connect(&m_timer, &QTimer::timeout, this, &Ftuna::pollProgress);
     m_ratingsTimer.setInterval(200);
@@ -22,45 +19,7 @@ Ftuna::Ftuna(QObject *parent)
 }
 
 int Ftuna::progress() const {
-    if (m_previewing) {
-        return FtunaProgress();
-    }
-    if (m_installing) {
-        return m_taskProgress;
-    }
     return FtunaProgress();
-}
-
-QString packageKitStatus(PackageKit::Transaction::Status status) {
-    switch (status) {
-    case PackageKit::Transaction::StatusWait:
-    case PackageKit::Transaction::StatusWaitingForLock:
-        return QStringLiteral("Waiting");
-    case PackageKit::Transaction::StatusWaitingForAuth:
-        return QStringLiteral("Waiting for authentication");
-    case PackageKit::Transaction::StatusSetup:
-        return QStringLiteral("Preparing");
-    case PackageKit::Transaction::StatusDepResolve:
-    case PackageKit::Transaction::StatusQuery:
-        return QStringLiteral("Resolving dependencies");
-    case PackageKit::Transaction::StatusDownload:
-    case PackageKit::Transaction::StatusDownloadRepository:
-    case PackageKit::Transaction::StatusDownloadPackagelist:
-    case PackageKit::Transaction::StatusDownloadFilelist:
-        return QStringLiteral("Downloading");
-    case PackageKit::Transaction::StatusInstall:
-    case PackageKit::Transaction::StatusUpdate:
-    case PackageKit::Transaction::StatusCommit:
-        return QStringLiteral("Installing");
-    case PackageKit::Transaction::StatusRemove:
-        return QStringLiteral("Removing");
-    case PackageKit::Transaction::StatusSigCheck:
-        return QStringLiteral("Checking signatures");
-    case PackageKit::Transaction::StatusFinished:
-        return QStringLiteral("Finishing");
-    default:
-        return QStringLiteral("Working");
-    }
 }
 
 QString packageLabel(const QString &packageID) {
@@ -79,49 +38,19 @@ QString packageLabel(const QString &packageID) {
     return parts.at(0) + QLatin1Char(' ') + version;
 }
 
-QString packageVerb(PackageKit::Transaction::Info info) {
-    switch (info) {
-    case PackageKit::Transaction::InfoDownloading:
-        return QStringLiteral("Downloading");
-    case PackageKit::Transaction::InfoInstalling:
-    case PackageKit::Transaction::InfoUpdating:
-    case PackageKit::Transaction::InfoReinstalling:
-        return QStringLiteral("Installing");
-    case PackageKit::Transaction::InfoRemoving:
-        return QStringLiteral("Removing");
-    case PackageKit::Transaction::InfoDowngrading:
-        return QStringLiteral("Downgrading");
-    case PackageKit::Transaction::InfoPreparing:
-    case PackageKit::Transaction::InfoCleanup:
-    case PackageKit::Transaction::InfoObsoleting:
-        return QStringLiteral("Preparing");
-    default:
-        return QString();
-    }
-}
-
-QString packageVerb(PackageKit::Transaction::Status status) {
-    switch (status) {
-    case PackageKit::Transaction::StatusDownload:
-    case PackageKit::Transaction::StatusDownloadRepository:
-    case PackageKit::Transaction::StatusDownloadPackagelist:
-    case PackageKit::Transaction::StatusDownloadFilelist:
-        return QStringLiteral("Downloading");
-    case PackageKit::Transaction::StatusInstall:
-    case PackageKit::Transaction::StatusUpdate:
-    case PackageKit::Transaction::StatusCommit:
-        return QStringLiteral("Installing");
-    case PackageKit::Transaction::StatusRemove:
-        return QStringLiteral("Removing");
-    default:
-        return QString();
-    }
-}
-
 void Ftuna::pollProgress() {
     emit progressChanged();
-    if (m_installing && !m_previewing) {
-        return;
+    for (;;) {
+        char *line = FtunaTakeLog();
+        if (!line) {
+            break;
+        }
+        const QString text = QString::fromUtf8(line);
+        FtunaFree(line);
+        if (text.isEmpty()) {
+            break;
+        }
+        note(text);
     }
     char *raw = FtunaStatus();
     QString next;
@@ -443,7 +372,6 @@ void Ftuna::preview(const QString &repoURL, const QStringList &names) {
     m_previewing = true;
     m_busy = true;
     m_activity = QStringLiteral("Checking changes");
-    m_taskProgress = 0;
     m_previewIds.clear();
     m_previewChanges.clear();
     emit activityChanged();
@@ -451,6 +379,24 @@ void Ftuna::preview(const QString &repoURL, const QStringList &names) {
     emit busyChanged();
     m_timer.start();
     QtConcurrent::run([this, repoURL, names]() { previewWork(repoURL, names); });
+}
+
+void Ftuna::previewRemove(const QStringList &names) {
+    if (m_busy) {
+        emit changesFailed(QStringLiteral("Wait for the current task to finish"));
+        return;
+    }
+    m_installing = true;
+    m_previewing = true;
+    m_busy = true;
+    m_activity = QStringLiteral("Checking changes");
+    m_previewIds.clear();
+    m_previewChanges.clear();
+    emit activityChanged();
+    emit progressChanged();
+    emit busyChanged();
+    m_timer.start();
+    QtConcurrent::run([this, names]() { previewRemoveWork(names); });
 }
 
 void Ftuna::installPackages(const QStringList &ids) {
@@ -467,13 +413,13 @@ void Ftuna::installPackages(const QStringList &ids) {
     m_busy = true;
     m_successText = QStringLiteral("Installed");
     m_activity = QStringLiteral("Installing");
-    m_taskProgress = 0;
     m_installResult.clear();
     m_lastLog.clear();
     emit progressChanged();
     emit activityChanged();
     emit installResultChanged();
     emit busyChanged();
+    m_timer.start();
     startInstall(ids);
 }
 
@@ -486,13 +432,13 @@ void Ftuna::install(const QString &repoURL, const QStringList &names) {
     m_busy = true;
     m_successText = QStringLiteral("Installed");
     m_activity = QStringLiteral("Resolving packages");
-    m_taskProgress = 0;
     m_installResult.clear();
     m_lastLog.clear();
     emit progressChanged();
     emit activityChanged();
     emit installResultChanged();
     emit busyChanged();
+    m_timer.start();
     QtConcurrent::run([this, repoURL, names]() { installWork(repoURL, names); });
 }
 
@@ -505,13 +451,13 @@ void Ftuna::uninstall(const QStringList &names) {
     m_busy = true;
     m_successText = QStringLiteral("Removed");
     m_activity = QStringLiteral("Removing");
-    m_taskProgress = 0;
     m_installResult.clear();
     m_lastLog.clear();
     emit progressChanged();
     emit activityChanged();
     emit installResultChanged();
     emit busyChanged();
+    m_timer.start();
     QtConcurrent::run([this, names]() { uninstallWork(names); });
 }
 
@@ -540,13 +486,31 @@ void Ftuna::uninstallWork(const QStringList &names) {
         QMetaObject::invokeMethod(this, "installDone", Qt::QueuedConnection, Q_ARG(QString, err));
         return;
     }
-    QMetaObject::invokeMethod(this, "startRemove", Qt::QueuedConnection, Q_ARG(QStringList, ids));
+    QStringList present;
+    for (const QString &id : ids) {
+        const QString name = id.section(QLatin1Char(';'), 0, 0);
+        if (!name.isEmpty()) {
+            present << name;
+        }
+    }
+    QMetaObject::invokeMethod(this, "startRemove", Qt::QueuedConnection, Q_ARG(QStringList, present));
 }
 
 void Ftuna::previewWork(const QString &repoURL, const QStringList &names) {
     QByteArray repo = repoURL.toUtf8();
     QByteArray encoded = QJsonDocument(QJsonArray::fromStringList(names)).toJson(QJsonDocument::Compact);
     char *raw = FtunaPreview(repo.data(), encoded.data());
+    QString payload;
+    if (raw) {
+        payload = QString::fromUtf8(raw);
+        FtunaFree(raw);
+    }
+    QMetaObject::invokeMethod(this, "applyPreview", Qt::QueuedConnection, Q_ARG(QString, payload));
+}
+
+void Ftuna::previewRemoveWork(const QStringList &names) {
+    QByteArray encoded = QJsonDocument(QJsonArray::fromStringList(names)).toJson(QJsonDocument::Compact);
+    char *raw = FtunaPreviewRemove(encoded.data());
     QString payload;
     if (raw) {
         payload = QString::fromUtf8(raw);
@@ -626,57 +590,29 @@ void Ftuna::startInstall(const QStringList &ids) {
     for (const QString &id : ids) {
         note(packageLabel(id));
     }
-    startTransaction(PackageKit::Daemon::installPackages(ids), QStringLiteral("Install failed"));
+    QtConcurrent::run([this, ids]() {
+        QByteArray bytes = QJsonDocument(QJsonArray::fromStringList(ids)).toJson(QJsonDocument::Compact);
+        char *raw = FtunaApply(bytes.data());
+        QString err;
+        if (raw) {
+            err = QString::fromUtf8(raw);
+            FtunaFree(raw);
+        }
+        QMetaObject::invokeMethod(this, "installDone", Qt::QueuedConnection, Q_ARG(QString, err));
+    });
 }
 
-void Ftuna::startRemove(const QStringList &ids) {
-    startTransaction(PackageKit::Daemon::removePackages(ids), QStringLiteral("Remove failed"));
-}
-
-void Ftuna::startTransaction(PackageKit::Transaction *tx, const QString &failed) {
-    m_pkError.clear();
-    connect(tx, &PackageKit::Transaction::percentageChanged, this, [this, tx]() {
-        const uint pct = tx->percentage();
-        if (pct > 100 || m_taskProgress == int(pct)) {
-            return;
+void Ftuna::startRemove(const QStringList &names) {
+    QtConcurrent::run([this, names]() {
+        QByteArray bytes = QJsonDocument(QJsonArray::fromStringList(names)).toJson(QJsonDocument::Compact);
+        char *raw = FtunaRemove(bytes.data());
+        QString err;
+        if (raw) {
+            err = QString::fromUtf8(raw);
+            FtunaFree(raw);
         }
-        m_taskProgress = int(pct);
-        emit progressChanged();
+        QMetaObject::invokeMethod(this, "installDone", Qt::QueuedConnection, Q_ARG(QString, err));
     });
-    connect(tx, &PackageKit::Transaction::statusChanged, this, [this, tx]() {
-        const QString next = packageKitStatus(tx->status());
-        if (next == m_activity) {
-            return;
-        }
-        m_activity = next;
-        emit activityChanged();
-    });
-    connect(tx, &PackageKit::Transaction::package, this,
-            [this](PackageKit::Transaction::Info info, const QString &packageID, const QString &) {
-                const QString verb = packageVerb(info);
-                if (!verb.isEmpty()) {
-                    note(verb + QLatin1Char(' ') + packageLabel(packageID));
-                }
-            });
-    connect(tx, &PackageKit::Transaction::itemProgress, this,
-            [this](const QString &id, PackageKit::Transaction::Status status, uint) {
-                const QString verb = packageVerb(status);
-                if (!verb.isEmpty() && !id.isEmpty()) {
-                    note(verb + QLatin1Char(' ') + packageLabel(id));
-                }
-            });
-    connect(tx, &PackageKit::Transaction::errorCode, this,
-            [this](PackageKit::Transaction::Error, const QString &details) {
-                m_pkError = details;
-                note(details);
-            });
-    connect(tx, &PackageKit::Transaction::finished, this,
-            [this, failed](PackageKit::Transaction::Exit status, uint) {
-                const QString err = status == PackageKit::Transaction::ExitSuccess
-                    ? QString()
-                    : (m_pkError.isEmpty() ? failed : m_pkError);
-                installDone(err);
-            });
 }
 
 void Ftuna::note(const QString &line) {
@@ -691,6 +627,9 @@ void Ftuna::note(const QString &line) {
 void Ftuna::installDone(const QString &error) {
     m_installing = false;
     m_busy = false;
+    if (!m_refreshing) {
+        m_timer.stop();
+    }
     m_activity.clear();
     m_installResult = error.isEmpty() ? m_successText : error;
     emit activityChanged();

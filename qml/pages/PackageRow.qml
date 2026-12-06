@@ -19,10 +19,7 @@ ListItem {
         width: Theme.iconSizeLarge
         height: width
         fillMode: Image.PreserveAspectFit
-        source: Ui.iconSource(pkg && pkg.icon_path ? pkg.icon_path : "",
-                              pkg && pkg.category === "application"
-                              ? "image://theme/icon-m-other"
-                              : "image://theme/icon-m-file-rpm")
+        source: Ui.iconSource(pkg && pkg.icon_path ? pkg.icon_path : "", "image://theme/icon-m-other")
     }
 
     ColorLine {
@@ -49,9 +46,18 @@ ListItem {
             color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
             text: pkg && pkg.summary ? pkg.summary : (pkg ? pkg.id : "")
         }
+        Label {
+            width: parent.width
+            visible: pkg && pkg.detail
+            truncationMode: TruncationMode.Fade
+            font.pixelSize: Theme.fontSizeSmall
+            color: row.muted
+            text: pkg ? pkg.detail : ""
+        }
         Row {
             width: parent.width
             spacing: Theme.paddingSmall
+            visible: !(pkg && pkg.detail)
 
             Label {
                 id: dateLabel

@@ -5,10 +5,6 @@
 #include <QTimer>
 #include <QVariant>
 
-namespace PackageKit {
-class Transaction;
-}
-
 class Ftuna : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
@@ -44,6 +40,7 @@ public:
     Q_INVOKABLE void install(const QString &repoURL, const QStringList &names);
     Q_INVOKABLE void installPackages(const QStringList &ids);
     Q_INVOKABLE void preview(const QString &repoURL, const QStringList &names);
+    Q_INVOKABLE void previewRemove(const QStringList &names);
     Q_INVOKABLE void uninstall(const QStringList &names);
     Q_INVOKABLE QVariantList systemRepos();
     Q_INVOKABLE QString setRepoEnabled(const QString &repoURL, bool on);
@@ -77,8 +74,8 @@ private:
     void refreshWork();
     void installWork(const QString &repoURL, const QStringList &names);
     void previewWork(const QString &repoURL, const QStringList &names);
+    void previewRemoveWork(const QStringList &names);
     void uninstallWork(const QStringList &names);
-    void startTransaction(PackageKit::Transaction *tx, const QString &failed);
     void note(const QString &line);
     void noteWait();
     void continueRefresh();
@@ -93,7 +90,6 @@ private:
     QString m_activity;
     QString m_installResult;
     QString m_successText;
-    QString m_pkError;
     QString m_lastLog;
     QStringList m_previewIds;
     QVariantList m_previewChanges;
@@ -102,5 +98,4 @@ private:
     QTimer m_timer;
     QTimer m_ratingsTimer;
     int m_ratingsBaseline;
-    int m_taskProgress;
 };

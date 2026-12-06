@@ -222,10 +222,6 @@ Page {
                 text: "Categories"
                 onClicked: pageStack.push(Qt.resolvedUrl("CategoriesPage.qml"), { backend: backend })
             }
-            MenuButton {
-                text: "Applications"
-                onClicked: page.openList("Applications", "applications")
-            }
         }
     }
 }

@@ -67,6 +67,7 @@ type App struct {
 	preferred   map[string]string
 	installed   []catalog.Installed
 	installedOK bool
+	logs        []string
 	// enabledRepos are the rpm repositories SSU currently has turned on.
 	// An update can only come from one of these.
 	enabledRepos []install.Repo
@@ -515,10 +516,11 @@ func (a *App) collect(enabled []RepoPref, load func(RepoPref) (catalog.View, err
 			})
 		}
 		for _, cat := range view.Categories {
-			if !seenCat[cat.ID] {
-				seenCat[cat.ID] = true
-				categories = append(categories, cat)
+			if cat.ID == "application" || cat.ID == "library" || seenCat[cat.ID] {
+				continue
 			}
+			seenCat[cat.ID] = true
+			categories = append(categories, cat)
 		}
 		for _, pkg := range view.Packages {
 			repoURL := pkg.RepoURL
@@ -922,7 +924,7 @@ func (a *App) chosenRPMs(repoURL string, names []string) (string, []catalog.RPM)
 	return repoURL, catalog.MatchSpecs(pool, names)
 }
 
-// InstalledIDs returns PackageKit ids for the selected names that are already installed.
+// InstalledIDs returns ids for the selected names that are already installed.
 func (a *App) InstalledIDs(names []string) ([]string, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("no packages selected")
@@ -979,8 +981,8 @@ func (a *App) SetRepoEnabled(repoURL string, on bool) error {
 	return install.SetRepoEnabled(ctrl, repoURL, on)
 }
 
-// Preview resolves the selected packages and asks PackageKit what installing
-// them would change. Installation itself stays in the Qt process.
+// Preview resolves the selected packages and asks zypper what installing
+// them would change.
 func (a *App) Preview(repoURL string, names []string) (install.Plan, error) {
 	repoURL, chosen := a.chosenRPMs(repoURL, names)
 	sys, closeSys, err := a.bus()
@@ -988,19 +990,7 @@ func (a *App) Preview(repoURL string, names []string) (install.Plan, error) {
 		return install.Plan{}, err
 	}
 	defer closeSys()
-	if bus, ok := sys.(*install.DBus); ok {
-		bus.SetProgress(func(label string, percent int) {
-			if label != "" {
-				a.setStatus(label)
-			}
-			if percent >= 0 && percent <= 100 {
-				a.setProgress(percent)
-			}
-		})
-		defer bus.SetProgress(nil)
-	}
-	defer a.setStatus("")
-	defer a.setProgress(0)
+	defer a.watch(sys)()
 	a.setStatus("Checking changes")
 	a.setProgress(0)
 	ids, err := install.PackageIDs(sys, repoURL, chosen)
@@ -1018,8 +1008,31 @@ func (a *App) Preview(repoURL string, names []string) (install.Plan, error) {
 	return install.Plan{IDs: ids, Changes: changes}, nil
 }
 
-// PackageIDs adds the native repository if needed and returns PackageKit ids.
-// Installation itself is PackageKit::Daemon::installPackages in the Qt process.
+// PreviewRemove asks zypper what removing the named packages would change.
+func (a *App) PreviewRemove(names []string) (install.Plan, error) {
+	if len(names) == 0 {
+		return install.Plan{}, fmt.Errorf("no packages selected")
+	}
+	sys, closeSys, err := a.bus()
+	if err != nil {
+		return install.Plan{}, err
+	}
+	defer closeSys()
+	defer a.watch(sys)()
+	a.setStatus("Checking changes")
+	a.setProgress(0)
+	found, err := sys.SimulateRemove(names)
+	if err != nil {
+		return install.Plan{}, err
+	}
+	changes := install.Changes(found)
+	if len(changes) == 0 {
+		return install.Plan{}, fmt.Errorf("nothing to remove")
+	}
+	return install.Plan{IDs: names, Changes: changes}, nil
+}
+
+// PackageIDs adds the native repository if needed and returns package ids.
 func (a *App) PackageIDs(repoURL string, names []string) ([]string, error) {
 	repoURL, chosen := a.chosenRPMs(repoURL, names)
 	sys, closeSys, err := a.bus()
@@ -1038,7 +1051,86 @@ func (a *App) Install(repoURL string, names []string) error {
 		return err
 	}
 	defer closeSys()
+	defer a.watch(sys)()
 	return install.Packages(sys, repoURL, chosen)
+}
+
+// Apply installs package ids already chosen by a preview.
+func (a *App) Apply(ids []string) error {
+	if len(ids) == 0 {
+		return fmt.Errorf("no packages selected")
+	}
+	sys, closeSys, err := a.bus()
+	if err != nil {
+		return err
+	}
+	defer closeSys()
+	defer a.watch(sys)()
+	return sys.Install(ids)
+}
+
+// Remove uninstalls the named packages.
+func (a *App) Remove(names []string) error {
+	if len(names) == 0 {
+		return fmt.Errorf("no packages selected")
+	}
+	sys, closeSys, err := a.bus()
+	if err != nil {
+		return err
+	}
+	defer closeSys()
+	defer a.watch(sys)()
+	return sys.Remove(names)
+}
+
+func (a *App) watch(sys install.System) func() {
+	bus, ok := sys.(*install.DBus)
+	if !ok {
+		return func() {}
+	}
+	bus.SetProgress(func(label string, percent int) {
+		if label != "" {
+			a.setStatus(label)
+			a.pushLog(label)
+		}
+		if percent >= 0 && percent <= 100 {
+			a.setProgress(percent)
+		}
+	})
+	return func() {
+		bus.SetProgress(nil)
+		a.setStatus("")
+		a.setProgress(0)
+	}
+}
+
+func (a *App) pushLog(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	a.mu.Lock()
+	if n := len(a.logs); n > 0 && a.logs[n-1] == line {
+		a.mu.Unlock()
+		return
+	}
+	a.logs = append(a.logs, line)
+	if len(a.logs) > 200 {
+		a.logs = a.logs[len(a.logs)-200:]
+	}
+	a.mu.Unlock()
+}
+
+// TakeLog returns the next status line, or empty when the buffer is drained.
+func (a *App) TakeLog() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.logs) == 0 {
+		return ""
+	}
+	line := a.logs[0]
+	a.logs = a.logs[1:]
+	return line
 }
 
 // Source is one catalog that offers a package, so the page can switch.
@@ -1049,6 +1141,7 @@ type Source struct {
 	RepoURL         string         `json:"repo_url"`
 	Updated         string         `json:"updated"`
 	Summary         string         `json:"summary"`
+	Detail          string         `json:"detail,omitempty"`
 	Description     string         `json:"description"`
 	IconPath        string         `json:"icon_path"`
 	ScreenshotPaths []string       `json:"screenshot_paths"`
@@ -1120,6 +1213,7 @@ func (a *App) State() ([]byte, error) {
 type listPkg struct {
 	ID        string       `json:"id"`
 	Summary   string       `json:"summary"`
+	Detail    string       `json:"detail,omitempty"`
 	Category  string       `json:"category"`
 	IconPath  string       `json:"icon_path"`
 	Added     string       `json:"added"`
@@ -1216,6 +1310,7 @@ func (a *App) listRows(keep func(catalog.Pkg) bool) []listPkg {
 		item := listPkg{
 			ID:        pkg.ID,
 			Summary:   pkg.Summary,
+			Detail:    pkg.Detail,
 			Category:  pkg.Category,
 			IconPath:  pkg.Icon,
 			Added:     pkg.Updated,
@@ -1380,7 +1475,7 @@ func (a *App) present(pkg catalog.Pkg, shots []string, prefs []RepoPref) shown {
 		if shots == nil {
 			shots = []string{}
 		}
-		rpms := a.markPending(catalog.WithColors(item.Pkg, item.Pkg.RPMs))
+		rpms := catalog.MarkInstalled(a.markPending(catalog.WithColors(item.Pkg, item.Pkg.RPMs)), a.installed)
 		sources = append(sources, Source{
 			ID:              item.PrefID,
 			Title:           title,
@@ -1388,6 +1483,7 @@ func (a *App) present(pkg catalog.Pkg, shots []string, prefs []RepoPref) shown {
 			RepoURL:         item.RepoURL,
 			Updated:         item.Pkg.Updated,
 			Summary:         item.Pkg.Summary,
+			Detail:          item.Pkg.Detail,
 			Description:     item.Pkg.Description,
 			IconPath:        item.Pkg.Icon,
 			ScreenshotPaths: shots,
@@ -1411,7 +1507,7 @@ func (a *App) present(pkg catalog.Pkg, shots []string, prefs []RepoPref) shown {
 	if repoURL == "" {
 		repoURL = a.pkgRepo[pkg.ID]
 	}
-	pkg.RPMs = a.markPending(catalog.WithColors(pkg, pkg.RPMs))
+	pkg.RPMs = catalog.MarkInstalled(a.markPending(catalog.WithColors(pkg, pkg.RPMs)), a.installed)
 	pref := ""
 	if a.preferred != nil {
 		pref = a.preferred[pkg.ID]

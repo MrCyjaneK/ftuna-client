@@ -175,15 +175,17 @@ func (emptyBus) ListRepos() ([]install.Repo, error) {
 	return []install.Repo{{Alias: "ftuna-oss", URL: "https://repo-oss.ftuna.eu/5.1.0.11/aarch64/"}}, nil
 }
 func (emptyBus) AddRepo(alias, raw string) error { return nil }
-func (emptyBus) Refresh(bool) error              { return nil }
+func (emptyBus) Refresh(string, bool) error      { return nil }
 func (emptyBus) Resolve(names []string) ([]install.Found, error) {
 	return nil, nil
 }
 func (emptyBus) Installed(names []string) ([]install.Found, error) {
 	return []install.Found{{Name: "harbour-advanced-camera", Version: "0.9.0-1"}}, nil
 }
-func (emptyBus) Install(ids []string) error                     { return nil }
-func (emptyBus) Simulate(ids []string) ([]install.Found, error) { return nil, nil }
+func (emptyBus) Install(ids []string) error                             { return nil }
+func (emptyBus) Remove(names []string) error                            { return nil }
+func (emptyBus) Simulate(ids []string) ([]install.Found, error)         { return nil, nil }
+func (emptyBus) SimulateRemove(names []string) ([]install.Found, error) { return nil, nil }
 
 func sampleDoc(t *testing.T, icon string) []byte {
 	t.Helper()

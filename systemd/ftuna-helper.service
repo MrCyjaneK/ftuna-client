@@ -1,0 +1,8 @@
+[Unit]
+Description=FTuna package helper
+
+[Service]
+Type=dbus
+BusName=eu.ftuna.Helper
+ExecStart=/usr/libexec/ftuna-helper
+User=root

@@ -9,6 +9,9 @@ ApplicationWindow {
     }
 
     allowedOrientations: Orientation.All
+    // Pages inherit this. The page-stack placeholder defaults to portrait,
+    // which locks the app and flips it back during animated pushes.
+    _defaultPageOrientations: Orientation.All
     initialPage: ftuna.onboarded ? mainComponent : welcomeComponent
 
     Component {

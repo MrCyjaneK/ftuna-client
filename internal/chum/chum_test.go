@@ -3,6 +3,8 @@ package chum
 import (
 	"strings"
 	"testing"
+
+	"github.com/mrcyjanek/ftuna/client/internal/catalog"
 )
 
 func TestChooseOlderAarch64(t *testing.T) {
@@ -66,7 +68,7 @@ func TestReleasesAndPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pkgs) != 1 || pkgs[0].ID != "harbour-demo" || pkgs[0].Category != "application" {
+	if len(pkgs) != 1 || pkgs[0].ID != "harbour-demo" || pkgs[0].Category != "" {
 		t.Fatalf("%+v", pkgs)
 	}
 	if len(pkgs[0].RPMs) != 3 || !pkgs[0].RPMs[0].Install || pkgs[0].RPMs[1].Install || pkgs[0].RPMs[2].Install {
@@ -86,7 +88,7 @@ func TestReleasesAndPackages(t *testing.T) {
 	}
 }
 
-func TestPackageCategoryUsesChumType(t *testing.T) {
+func TestPackageTitle(t *testing.T) {
 	pkgs, err := Packages([]byte(`
 <metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
   <package type="rpm">
@@ -107,56 +109,48 @@ PackageIcon: https://example.com/angelfish.png
     </format>
   </package>
   <package type="rpm">
-    <name>libfoo</name>
+    <name>cacert-ca-certificates</name>
     <arch>aarch64</arch>
     <version epoch="0" ver="1" rel="1"/>
-    <summary>Foo</summary>
-    <description>Helpers</description>
-    <format>
-      <rpm:group>Development/Libraries</rpm:group>
-      <rpm:sourcerpm>libfoo-1-1.src.rpm</rpm:sourcerpm>
-    </format>
-  </package>
-  <package type="rpm">
-    <name>harbour-addon</name>
-    <arch>aarch64</arch>
-    <version epoch="0" ver="1" rel="1"/>
-    <summary>Addon</summary>
-    <description>Extra data
+    <summary>Adds CA certificates from CAcert to the system certificate store</summary>
+    <description>Certificates
 
-Type: addon
+Title: CAcert.org Certificates
+PackageName: CAcert
 </description>
     <format>
-      <rpm:group>Applications</rpm:group>
-      <rpm:sourcerpm>harbour-addon-1-1.src.rpm</rpm:sourcerpm>
+      <rpm:sourcerpm>cacert-ca-certificates-1-1.src.rpm</rpm:sourcerpm>
     </format>
   </package>
   <package type="rpm">
-    <name>hutspot</name>
+    <name>named-only</name>
     <arch>aarch64</arch>
     <version epoch="0" ver="1" rel="1"/>
-    <summary>Hutspot</summary>
-    <description>Player</description>
+    <summary>Short sentence</summary>
+    <description>Body
+
+PackageName: Named Package
+</description>
     <format>
-      <rpm:group>Applications/Multimedia</rpm:group>
-      <rpm:sourcerpm>hutspot-1-1.src.rpm</rpm:sourcerpm>
+      <rpm:sourcerpm>named-only-1-1.src.rpm</rpm:sourcerpm>
     </format>
   </package>
 </metadata>`), "chum", "https://example/")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]string{}
+	got := map[string]catalog.Pkg{}
 	for _, pkg := range pkgs {
-		got[pkg.ID] = pkg.Category
+		got[pkg.ID] = pkg
 	}
-	if got["angelfish"] != "application" || got["libfoo"] != "library" || got["harbour-addon"] != "library" || got["hutspot"] != "application" {
-		t.Fatalf("%v", got)
+	if got["angelfish"].Summary != "Web browser" || got["angelfish"].Detail != "" || got["angelfish"].Icon != "https://example.com/angelfish.png" {
+		t.Fatalf("angelfish %+v", got["angelfish"])
 	}
-	for _, pkg := range pkgs {
-		if pkg.ID == "angelfish" && pkg.Icon != "https://example.com/angelfish.png" {
-			t.Fatalf("icon %q", pkg.Icon)
-		}
+	if got["cacert-ca-certificates"].Summary != "CAcert.org Certificates" || got["cacert-ca-certificates"].Detail != "Adds CA certificates from CAcert to the system certificate store" {
+		t.Fatalf("cacert %+v", got["cacert-ca-certificates"])
+	}
+	if got["named-only"].Summary != "Named Package" || got["named-only"].Detail != "Short sentence" {
+		t.Fatalf("named %+v", got["named-only"])
 	}
 }
 

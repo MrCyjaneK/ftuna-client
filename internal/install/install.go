@@ -1,5 +1,5 @@
 // Package install adds a native rpm repository through SSU and installs
-// the chosen packages through PackageKit.
+// the chosen packages through zypper.
 package install
 
 import (
@@ -37,7 +37,7 @@ type Repo struct {
 	URL   string `json:"url"`
 }
 
-// Found is one package PackageKit reported.
+// Found is one package reported by zypper or rpm.
 type Found struct {
 	ID      string
 	Name    string
@@ -55,7 +55,7 @@ type Change struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// Plan is the package ids to install and the system changes PackageKit reported.
+// Plan is the package ids to install and the changes zypper reported.
 type Plan struct {
 	IDs     []string `json:"ids"`
 	Changes []Change `json:"changes"`
@@ -65,11 +65,13 @@ type Plan struct {
 type System interface {
 	ListRepos() ([]Repo, error)
 	AddRepo(alias, url string) error
-	Refresh(force bool) error
+	Refresh(alias string, force bool) error
 	Resolve(names []string) ([]Found, error)
 	Installed(names []string) ([]Found, error)
 	Simulate(ids []string) ([]Found, error)
+	SimulateRemove(names []string) ([]Found, error)
 	Install(ids []string) error
+	Remove(names []string) error
 }
 
 // RepoSwitch turns one SSU repository on or off. ListRepos returns enabled repositories.
@@ -221,12 +223,12 @@ func chumChannel(raw string) string {
 	return ""
 }
 
-// PackageIDs resolves the checked RPM names to PackageKit package ids.
-// The caller installs those ids with PackageKit::Daemon::installPackages.
+// PackageIDs resolves the checked RPM names to package ids.
+// The caller installs those ids with Apply.
 //
-// The id comes from the repository PackageKit can see. A catalog build that
-// is missing from the cache is force-refreshed once, so a cache PackageKit
-// still considers valid cannot hide it. When that build is present it is
+// The id comes from the repository zypper can see. A catalog build that
+// is missing from the cache is force-refreshed once, so a stale cache
+// cannot hide it. When that build is present it is
 // installed. Otherwise the newest build in the repository is installed
 // when it is newer than what is already on the phone.
 func PackageIDs(sys System, repoURL string, chosen []catalog.RPM) ([]string, error) {
@@ -238,7 +240,7 @@ func PackageIDs(sys System, repoURL string, chosen []catalog.RPM) ([]string, err
 		return nil, err
 	}
 	if added {
-		if err := sys.Refresh(false); err != nil {
+		if err := sys.Refresh(alias, false); err != nil {
 			return nil, err
 		}
 	}
@@ -256,7 +258,7 @@ func PackageIDs(sys System, repoURL string, chosen []catalog.RPM) ([]string, err
 		return nil, err
 	}
 	if !added && cacheBehind(found, chosen, alias) {
-		if err := sys.Refresh(true); err != nil {
+		if err := sys.Refresh(alias, true); err != nil {
 			return nil, err
 		}
 		found, err = sys.Resolve(names)
@@ -322,6 +324,9 @@ func selectIDs(found []Found, chosen []catalog.RPM, alias string) (ids []string,
 func choose(found []Found, rpm catalog.RPM, alias string) (id string, skip bool, ok bool) {
 	if rpm.Version != "" || rpm.Release != "" {
 		if id, ok = pick(found, rpm, alias); ok {
+			if inst := newest(found, rpm.Name, alias, false); inst != nil && versionMatches(inst.Version, rpm.Version, rpm.Release) {
+				return "", true, true
+			}
 			return id, false, true
 		}
 	}
@@ -400,7 +405,7 @@ func stripEpoch(v string) string {
 }
 
 // Changes lists the install, update, and remove lines from a simulation.
-// Info values are PackageKit's PkInfoEnum codes.
+// Info values select Install, Remove, Update, Reinstall, and Downgrade.
 func Changes(found []Found) []Change {
 	var out []Change
 	seen := map[string]bool{}

@@ -17,12 +17,15 @@ PkgConfigBR:
     - Qt5Qml
     - Qt5Quick
     - Qt5Concurrent
-    - packagekitqt5
 Requires:
     - sailfishsilica-qt5 >= 0.10.9
     - git
 Files:
     - "%{_bindir}/ftuna"
+    - "/usr/libexec/ftuna-helper"
+    - "/usr/lib/systemd/system/ftuna-helper.service"
+    - "%{_datadir}/dbus-1/system.d/eu.ftuna.Helper.conf"
+    - "%{_datadir}/dbus-1/system-services/eu.ftuna.Helper.service"
     - "/usr/lib/ftuna"
     - "%{_datadir}/ftuna"
     - "%{_datadir}/applications/%{name}.desktop"

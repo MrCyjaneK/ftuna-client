@@ -298,7 +298,7 @@ func TestRepoEnabledSkipsUninstalledPublisher(t *testing.T) {
 		t.Fatal("another publisher is not installed")
 	}
 }
-func (f *fakeSys) Refresh(force bool) error {
+func (f *fakeSys) Refresh(alias string, force bool) error {
 	f.refreshed = true
 	if force {
 		f.forced = true
@@ -317,7 +317,9 @@ func (f *fakeSys) Installed(names []string) ([]Found, error) { return nil, nil }
 func (f *fakeSys) Simulate(ids []string) ([]Found, error) {
 	return nil, nil
 }
+func (f *fakeSys) SimulateRemove(names []string) ([]Found, error) { return nil, nil }
 func (f *fakeSys) Install(ids []string) error {
 	f.installed = ids
 	return nil
 }
+func (f *fakeSys) Remove(names []string) error { return nil }

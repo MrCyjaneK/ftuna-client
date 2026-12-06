@@ -347,6 +347,33 @@ func FtunaPreview(repoURL, names *C.char) *C.char {
 	return cstr(string(raw))
 }
 
+//export FtunaPreviewRemove
+func FtunaPreviewRemove(names *C.char) *C.char {
+	a, err := inst()
+	if err != nil {
+		return cerr(err)
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(C.GoString(names)), &list); err != nil {
+		return cerr(err)
+	}
+	plan, err := a.PreviewRemove(list)
+	if err != nil {
+		return cerr(err)
+	}
+	if plan.IDs == nil {
+		plan.IDs = []string{}
+	}
+	if plan.Changes == nil {
+		plan.Changes = []install.Change{}
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return cerr(err)
+	}
+	return cstr(string(raw))
+}
+
 //export FtunaPackageIDs
 func FtunaPackageIDs(repoURL, names *C.char) *C.char {
 	a, err := inst()
@@ -397,6 +424,45 @@ func FtunaInstall(repoURL, names *C.char) *C.char {
 		return cerr(err)
 	}
 	return cerr(a.Install(C.GoString(repoURL), list))
+}
+
+//export FtunaApply
+func FtunaApply(ids *C.char) *C.char {
+	a, err := inst()
+	if err != nil {
+		return cerr(err)
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(C.GoString(ids)), &list); err != nil {
+		return cerr(err)
+	}
+	return cerr(a.Apply(list))
+}
+
+//export FtunaRemove
+func FtunaRemove(names *C.char) *C.char {
+	a, err := inst()
+	if err != nil {
+		return cerr(err)
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(C.GoString(names)), &list); err != nil {
+		return cerr(err)
+	}
+	return cerr(a.Remove(list))
+}
+
+//export FtunaTakeLog
+func FtunaTakeLog() *C.char {
+	a, err := inst()
+	if err != nil {
+		return cstr("")
+	}
+	line := a.TakeLog()
+	if line == "" {
+		return nil
+	}
+	return cstr(line)
 }
 
 func main() {}

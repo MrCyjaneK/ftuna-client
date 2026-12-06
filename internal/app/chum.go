@@ -90,13 +90,10 @@ func (a *App) readRepo(client *http.Client, pref RepoPref, hit layout.Hit) (cata
 		Fallback:      hit.Fallback,
 		RepoID:        repoID,
 		RepoURL:       hit.URL,
-		Categories: []catalog.Cat{
-			{ID: "application", Label: "Application"},
-			{ID: "library", Label: "Libraries"},
-		},
-		Packages: pkgs,
-		Recent:   catalog.Recent(pkgs),
-		Updates:  []string{},
+		Categories:    []catalog.Cat{},
+		Packages:      pkgs,
+		Recent:        catalog.Recent(pkgs),
+		Updates:       []string{},
 	}, nil
 }
 

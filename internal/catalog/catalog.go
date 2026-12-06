@@ -30,10 +30,12 @@ type Repo struct {
 }
 
 type Pkg struct {
-	ID          string   `json:"id"`
-	Category    string   `json:"category"`
-	Updated     string   `json:"updated"`
-	Summary     string   `json:"summary"`
+	ID       string `json:"id"`
+	Category string `json:"category"`
+	Updated  string `json:"updated"`
+	Summary  string `json:"summary"`
+	// Detail is the RPM summary when Summary is a Chum Title.
+	Detail      string   `json:"detail,omitempty"`
 	Description string   `json:"description"`
 	Icon        string   `json:"icon"`
 	Screenshots []string `json:"screenshots"`
@@ -97,6 +99,8 @@ type RPM struct {
 	SHA256 string `json:"sha256,omitempty"`
 	// Status is this RPM's own analysis. An empty status uses the package status.
 	Status Status `json:"status,omitempty"`
+	// Installed is set when this exact build is on the phone. It is not stored in the catalog.
+	Installed bool `json:"installed,omitempty"`
 	// Color is filled in when a package is shown. It is not part of info.json.
 	Color string `json:"color,omitempty"`
 	// Line counts findings by color for the segmented bar.
@@ -123,7 +127,7 @@ type Cat struct {
 	Label string `json:"label"`
 }
 
-// Installed is a package PackageKit reports as already on the device.
+// Installed is a package already on the device.
 type Installed struct {
 	Name    string
 	Version string
@@ -1133,19 +1137,14 @@ func sailjailPenalty(text string) int {
 	return 1
 }
 
-// Recent lists application ids, newest update first.
+// Recent lists package ids, newest update first.
 func Recent(pkgs []Pkg) []string {
-	apps := make([]Pkg, 0)
-	for _, pkg := range pkgs {
-		if pkg.Category == "application" || pkg.Icon != "" {
-			apps = append(apps, pkg)
-		}
-	}
-	sort.Slice(apps, func(i, j int) bool {
-		return parseTime(apps[i].Updated).After(parseTime(apps[j].Updated))
+	ordered := append([]Pkg(nil), pkgs...)
+	sort.Slice(ordered, func(i, j int) bool {
+		return parseTime(ordered[i].Updated).After(parseTime(ordered[j].Updated))
 	})
-	ids := make([]string, 0, len(apps))
-	for _, pkg := range apps {
+	ids := make([]string, 0, len(ordered))
+	for _, pkg := range ordered {
 		ids = append(ids, pkg.ID)
 	}
 	return ids
@@ -1383,6 +1382,25 @@ func Package(pkgs []Pkg, id string) (Pkg, bool) {
 		}
 	}
 	return Pkg{}, false
+}
+
+// MarkInstalled sets Installed on each RPM whose name and version are already on the phone.
+// A different installed version stays unmarked, so that build can still be installed.
+func MarkInstalled(rpms []RPM, installed []Installed) []RPM {
+	have := map[string]string{}
+	for _, row := range installed {
+		prev, seen := have[row.Name]
+		if !seen || rpmvercmp(row.Version, prev) > 0 {
+			have[row.Name] = row.Version
+		}
+	}
+	out := make([]RPM, len(rpms))
+	copy(out, rpms)
+	for i := range out {
+		got, ok := have[out[i].Name]
+		out[i].Installed = ok && rpmvercmp(rpmEVR(out[i]), got) == 0
+	}
+	return out
 }
 
 // UpdateChange is what an update would replace. from is the installed version,

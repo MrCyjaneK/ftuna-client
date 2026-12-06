@@ -104,10 +104,7 @@ Page {
     property var chosen: []
     readonly property var shots: (active && active.screenshot_paths && active.screenshot_paths.length) ? active.screenshot_paths : (pkg.screenshot_paths || [])
     property string outcome: ""
-    readonly property bool canRemove: {
-        var text = (outcome || "").toLowerCase()
-        return text === "installed" || (text.indexOf("already") >= 0 && text.indexOf("installed") >= 0)
-    }
+    property bool installedSelection: false
     property int selected: 0
 
     ListModel { id: rpmModel }
@@ -155,6 +152,7 @@ Page {
                 rpmVersion: rpm.version || "",
                 rpmRelease: rpm.release || "",
                 version: version,
+                installed: rpm.installed === true,
                 checked: rpm.install !== false,
                 lineRed: (rpm.line && rpm.line.red) || 0,
                 lineYellow: (rpm.line && rpm.line.yellow) || 0,
@@ -184,16 +182,39 @@ Page {
                 }
             })
         }
+        var allInstalled = n > 0
+        for (var j = 0; j < rpmModel.count; j++) {
+            var item = rpmModel.get(j)
+            if (item.checked && !item.installed)
+                allInstalled = false
+        }
+        installedSelection = allInstalled
         selected = n
         chosen = rows
         rebuildReport()
     }
 
     function install() {
-        if (!sourceEnabled)
+        openChange("Install", Ui.selectedSpecs(rpmModel))
+    }
+
+    function selectedNames() {
+        var names = []
+        for (var i = 0; i < rpmModel.count; i++) {
+            if (rpmModel.get(i).checked)
+                names.push(rpmModel.get(i).name)
+        }
+        return names
+    }
+
+    function uninstall() {
+        openChange("Uninstall", selectedNames())
+    }
+
+    function openChange(action, specs) {
+        if (action === "Install" && !sourceEnabled)
             return
-        var specs = Ui.selectedSpecs(rpmModel)
-        if (specs.length === 0)
+        if (!specs || specs.length === 0)
             return
         var src = sourceAt(sourceIndex)
         var url = src && src.repo_url ? src.repo_url : (pkg.repo_url || "")
@@ -211,7 +232,7 @@ Page {
         var summary = (src && src.summary) ? src.summary : (pkg.summary || pkg.id)
         pageStack.push(Qt.resolvedUrl("ChangePage.qml"), {
             backend: backend,
-            action: "Install",
+            action: action,
             packages: [{
                 id: pkg.id,
                 summary: summary,
@@ -224,24 +245,6 @@ Page {
                 specs: specs,
                 lines: lines
             }]
-        })
-    }
-
-    function selectedNames() {
-        var names = []
-        for (var i = 0; i < rpmModel.count; i++) {
-            if (rpmModel.get(i).checked)
-                names.push(rpmModel.get(i).name)
-        }
-        return names
-    }
-
-    function uninstall() {
-        var names = selectedNames()
-        if (names.length === 0)
-            return
-        remorse.execute("Uninstalling", function() {
-            backend.uninstall(names)
         })
     }
 
@@ -307,12 +310,13 @@ Page {
         PullDownMenu {
             MenuItem {
                 text: "Install"
+                visible: !page.installedSelection
                 enabled: page.selected > 0 && page.sourceEnabled
                 onClicked: page.install()
             }
             MenuItem {
                 text: "Uninstall"
-                visible: page.canRemove
+                visible: page.installedSelection
                 enabled: page.selected > 0 && !backend.busy
                 onClicked: page.uninstall()
             }
@@ -325,7 +329,7 @@ Page {
 
             PackageHeader {
                 title: (active && active.summary) ? active.summary : (pkg.summary || pkg.id)
-                description: (active && active.summary) || pkg.summary ? pkg.id : ""
+                description: (active && active.detail) ? active.detail : ((active && active.summary) || pkg.summary ? pkg.id : "")
                 iconSource: Ui.picture(active && active.icon_path ? active.icon_path : pkg.icon_path)
             }
 
@@ -608,5 +612,4 @@ Page {
         }
     }
 
-    RemorsePopup { id: remorse }
-}
+    }

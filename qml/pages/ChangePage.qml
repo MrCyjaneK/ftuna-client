@@ -3,7 +3,6 @@ import Sailfish.Silica 1.0
 import "../ui.js" as Ui
 
 // Install and update both land here. The list is the change. Yes starts it.
-// Output is what PackageKit reports after that.
 Page {
     id: page
     property var backend
@@ -87,7 +86,10 @@ Page {
 
     function previewCurrent() {
         var group = queue[step]
-        backend.preview(group.repo_url, group.specs)
+        if (page.action === "Uninstall")
+            backend.previewRemove(group.specs)
+        else
+            backend.preview(group.repo_url, group.specs)
     }
 
     function sayNo() {
@@ -106,7 +108,22 @@ Page {
         run()
     }
 
+    function succeeded(result) {
+        if (page.action === "Uninstall")
+            return result === "Removed"
+        return result === "Installed"
+    }
+
     function run() {
+        if (page.action === "Uninstall") {
+            var names = []
+            var group = queue[step]
+            var specs = group && group.specs ? group.specs : []
+            for (var i = 0; i < specs.length; i++)
+                names.push(specs[i])
+            backend.uninstall(names)
+            return
+        }
         var ids = []
         var src = plan[step] && plan[step].ids ? plan[step].ids : []
         for (var i = 0; i < src.length; i++)
@@ -120,7 +137,7 @@ Page {
             pushLine("Updated")
         else
             pushLine(result)
-        failed = result !== "Installed"
+        failed = !page.succeeded(result)
     }
 
     Timer {
@@ -167,7 +184,7 @@ Page {
             var result = backend.installResult || ""
             if (result === "" || result.indexOf("Wait for") === 0)
                 return
-            if (result !== "Installed") {
+            if (!page.succeeded(result)) {
                 page.finish(result)
                 return
             }

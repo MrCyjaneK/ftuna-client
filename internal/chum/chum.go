@@ -219,7 +219,6 @@ func packageOf(id, repoID, repoURL string, rows []primaryPkg) catalog.Pkg {
 		}
 	}
 	var newest time.Time
-	category := packageCategory(rows)
 	rpms := make([]catalog.RPM, 0, len(rows))
 	for _, row := range rows {
 		if row.Time.Build > 0 {
@@ -242,11 +241,12 @@ func packageOf(id, repoID, repoURL string, rows []primaryPkg) catalog.Pkg {
 	if !newest.IsZero() {
 		updated = newest.Format(time.RFC3339)
 	}
+	title, detail := packageTitle(main)
 	return catalog.Pkg{
 		ID:          id,
-		Category:    category,
 		Updated:     updated,
-		Summary:     strings.TrimSpace(main.Summary),
+		Summary:     title,
+		Detail:      detail,
 		Icon:        packageIcon(id, rows),
 		Description: descriptionWithAI(strings.TrimSpace(main.Description)),
 		Screenshots: []string{},

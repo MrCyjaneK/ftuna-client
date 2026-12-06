@@ -32,14 +32,6 @@ Page {
             return Ui.idsOf(recentIds, indexed)
         if (mode === "updates")
             return Ui.idsOf(updateIds, indexed)
-        if (mode === "applications") {
-            var apps = []
-            for (var a = 0; a < packages.length; a++) {
-                if (packages[a].category === "application" || packages[a].icon_path)
-                    apps.push(packages[a])
-            }
-            return apps
-        }
         if (mode === "category") {
             var matched = []
             for (var c = 0; c < packages.length; c++) {
@@ -61,7 +53,7 @@ Page {
         var out = []
         for (var i = 0; i < base.length; i++) {
             var pkg = base[i]
-            var hay = ((pkg.summary || "") + " " + (pkg.id || "")).toLowerCase()
+            var hay = ((pkg.summary || "") + " " + (pkg.detail || "") + " " + (pkg.id || "")).toLowerCase()
             if (hay.indexOf(needle) >= 0)
                 out.push(pkg)
         }
